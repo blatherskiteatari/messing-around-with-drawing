@@ -4,7 +4,7 @@
         include "macro.h"
         include "xmacro.h"
 
-SpriteHeight equ 7
+SpriteHeight equ 8
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; Variables segment
 
@@ -15,7 +15,12 @@ Temp		.byte
 ypos            .byte
 xpos            .byte
 scanlines       .byte
-
+countdown       .byte
+ballx           .byte
+bally           .byte
+enemyx          .byte
+enemyy          .byte
+countdown1      .byte
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; Code segment
 
@@ -26,10 +31,18 @@ Start
 	CLEAN_START
 	lda #$14
         sta COLUP0
-        lda #32
+        sta COLUP1
+        sta COLUPF
+        lda #30
         ldx #10
         sta ypos
+        sta enemyy
         stx xpos
+        ldx #130
+        stx enemyx
+        ldx #59
+        stx ballx
+        stx bally
 NextFrame
         ldy #192
         sty scanlines
@@ -40,29 +53,75 @@ NextFrame
 	VERTICAL_SYNC
 ; 37 lines of underscan
 	TIMER_SETUP 37
+        jsr joystick
         lda xpos
 	ldx #0
 	jsr SetHorizPos	; set player 0 horiz. pos
+        lda ballx
+	ldx #4
+	jsr SetHorizPos
+        lda enemyx
+        ldx #1
+        jsr SetHorizPos
        TIMER_WAIT
-        ldy scanlines
-main
-        tya 
-        sec
-        sbc ypos
-        cmp #SpriteHeight
-        bcs .skipdraw
-        tax
-        lda pong,x
-        sta GRP0
-        jmp count
-.skipdraw
-    lda #0            ; 2 Load a blank sprite pattern
-    sta GRP0        ; 4 Force absolute addressing to use 4 cycles instead of 3, for timing
-count
-    ldy scanlines
-    dey
-    sty scanlines
-    bne main
+       ldx #1
+       lda #scanlines
+       sec
+       sbc ypos
+       sta countdown
+       lda #scanlines
+       sec
+       sbc enemyy
+       sta countdown1
+
+          ;; ... then into kernel
+
+Loop: ;bruce magic
+          stx WSYNC
+          lda #SpriteHeight
+          dcp countdown
+          bcc NoP0
+
+          ldy countdown
+          lda pong,y
+          sta GRP0
+          jmp p1
+
+NoP0:
+          lda # 0
+          sta GRP0
+p1
+          lda #SpriteHeight
+          dcp countdown1
+          bcc NoP1
+
+          ldy countdown1
+          lda pong,y
+          sta GRP1
+          jmp ball
+
+NoP1:
+          lda # 0
+          sta GRP1
+ball
+	  lda #%0000010
+          ldy scanlines
+          cpy bally ;compare to ypos
+          bne doneball
+          sta ENABL 
+	  jmp ballrandomizer
+doneball
+          lda #0
+          sta ENABL
+ballrandomizer
+          ldy bally ;test
+          iny
+          sty bally
+almostdone
+	  ldy scanlines
+          dey
+          sty scanlines
+          bne Loop
 overscan
 ; 29 lines of overscan
 	TIMER_SETUP 29
@@ -78,6 +137,7 @@ pong
         .byte %11000000;$14
         .byte %11000000;$14
         .byte %11000000;$14
+        .byte #%0000000 ;0
 SetHorizPos
 	sta WSYNC	; start a new line
 	sta HMOVE	; apply the previous fine position(s)
@@ -94,6 +154,22 @@ DivideLoop
 	sta RESP0,x	; fix coarse position
 	sta HMP0,x	; set fine offset
 	rts		; return to caller
+joystick 
+        ldx ypos
+        lda #%00010000;up?
+        bit SWCHA
+        bne down
+        inx
+        
+down
+	stx ypos
+        lda #%00100000 ;down?
+        bit SWCHA
+        bne done
+ 	dex
+        stx ypos
+done
+        rts
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; Epilogue
